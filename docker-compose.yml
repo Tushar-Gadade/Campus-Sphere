@@ -1,0 +1,60 @@
+# docker-compose.yml — local development stack
+# Run: docker compose up --build
+# Requires Docker Desktop to be running
+
+services:
+  # ── Postgres database ─────────────────────────────────────────────
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: campussphere
+      POSTGRES_USER: campususer
+      POSTGRES_PASSWORD: campuspass
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U campususer -d campussphere"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # ── Express API ───────────────────────────────────────────────────
+  api:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    environment:
+      DATABASE_URL: postgresql://campususer:campuspass@db:5432/campussphere?schema=public
+      JWT_SECRET: local-dev-jwt-secret-change-in-production
+      CLIENT_URL: http://localhost:5173
+      PORT: 3001
+      NODE_ENV: development
+      CLOUDINARY_CLOUD_NAME: ""
+      CLOUDINARY_API_KEY: ""
+      CLOUDINARY_API_SECRET: ""
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # ── React SPA (nginx) ─────────────────────────────────────────────
+  client:
+    build:
+      context: ./client
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: http://localhost:3001/api
+    restart: unless-stopped
+    ports:
+      - "5173:80"
+    depends_on:
+      - api
+
+volumes:
+  postgres_data:
